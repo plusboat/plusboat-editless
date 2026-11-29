@@ -113,23 +113,21 @@ warning.`. The current name and slug do not use it.)
 
 ## Release
 
-### The first release cannot be automated
+### The submission happened once, by hand
 
-WordPress.org has no API for the initial submission. You upload the zip at
+WordPress.org has no API for the initial submission. The zip went to
 [wordpress.org/plugins/developers/add/](https://wordpress.org/plugins/developers/add/) and a
-human volunteer reviews it; only after approval does the SVN repository, and with it any
-chance of automation, exist. Nothing in a workflow file can skip that queue.
+human volunteer reviewed it. That is done: hosting was approved on 2026-11-29, and the SVN
+repository now exists at `https://plugins.svn.wordpress.org/plusboat-editless`. Every release
+after that is the workflow below.
 
 The slug is assigned during review, derived from the plugin name (the FAQ example:
-`Boaty McBoatface` → `boaty-mcboatface`). "Plusboat Editless" derives to
+`Boaty McBoatface` → `boaty-mcboatface`). "Plusboat Editless" derived to
 `plusboat-editless`, which is what everything here assumes — text domain, file names, zip
-folder, SVN path. The slug was requested explicitly in the reply to the first review, which
-also retired the earlier "No panel - No edit" / `nopnoe` identity. If a different slug is
-assigned anyway, the text domain, file names and `SLUG` in the workflows have to follow it;
-the submission page's one-time **change slug** link, or an email to `plugins@wordpress.org`
-while the plugin is unapproved, can correct it.
+folder, SVN path. The rename also retired the earlier "No panel - No edit" / `nopnoe`
+identity, so that slug never existed in SVN.
 
-### After approval, tag and everything else is automated
+### Publishing
 
 The plugin folder inside the zip must be named `plusboat-editless`:
 
@@ -138,12 +136,16 @@ bin/build-zip.sh                          # writes dist/plusboat-editless.zip
 unzip -l dist/plusboat-editless.zip       # confirm dev files are excluded
 ```
 
-To publish, add the WordPress.org credentials as repository secrets:
+To publish, add the WordPress.org credentials as repository secrets (Settings → Secrets and
+variables → Actions):
 
 | Secret | Value |
 | --- | --- |
-| `SVN_USERNAME` | your wordpress.org username |
-| `SVN_PASSWORD` | your wordpress.org password |
+| `SVN_USERNAME` | `yeahns` — the wordpress.org *username*, which is case sensitive |
+| `SVN_PASSWORD` | the **SVN password**, not the account password |
+
+The SVN password is separate from the login password and is generated at
+[Account & Security](https://profiles.wordpress.org/yeahns/profile/edit/group/3/?screen=svn-password).
 
 Then bump the version in both `plusboat-editless.php` and `readme.txt`, commit, and tag
 **without a `v` prefix**:
@@ -157,19 +159,39 @@ git push origin 1.0.0
 `Stable tag` all match, builds the zip, attaches it to a GitHub release, and pushes trunk plus
 `tags/<version>` to WordPress.org through
 [10up/action-wordpress-plugin-deploy](https://github.com/10up/action-wordpress-plugin-deploy).
-The tag name is the SVN tag name, which is why the `v` matters.
+The tag name becomes the SVN tag name: bare `1.0.0`, not `v1.0.0`. The action would strip a
+leading `v`, but the bare tag already matches the header.
 
 Without the secrets the build and the GitHub release still run and the SVN step is skipped,
 so forks and first-time setups are safe. `workflow_dispatch` with *dry run* builds and
 validates without committing.
 
+Only what ships reaches trunk, because the action rsyncs the working tree through
+[.distignore](.distignore) — a file that is not excluded there gets published. After a deploy,
+`https://plugins.svn.wordpress.org/plusboat-editless/trunk/` should list the plugin file,
+`readme.txt`, `LICENSE` and `includes/`, and nothing else.
+
+### Plugin assets
+
+Banners, icons and screenshots are not part of the plugin and never belong in trunk. Put them
+in a `.wordpress-org/` folder at the repository root — the action's `ASSETS_DIR` default — and
+the deploy publishes them to SVN `assets/`. `.wordpress-org` is excluded in
+[.distignore](.distignore), so it cannot leak into trunk.
+
 ### Manual fallback
+
+Only needed when the workflow is unavailable. Log in once interactively so SVN caches the
+credential instead of taking it on a command line:
 
 ```bash
 svn co https://plugins.svn.wordpress.org/plusboat-editless svn-plusboat-editless
-rsync -a --delete --exclude-from=.distignore ./ svn-plusboat-editless/trunk/
-svn add --force svn-plusboat-editless/trunk
-svn cp svn-plusboat-editless/trunk svn-plusboat-editless/tags/1.0.0
+```
+
+Then, from the repository root:
+
+```bash
+rsync -a --delete --delete-excluded --exclude-from=.distignore ./ svn-plusboat-editless/trunk/
+(cd svn-plusboat-editless && svn add --force trunk && svn cp trunk tags/1.0.0)
 svn ci svn-plusboat-editless -m "Release 1.0.0"
 ```
 
